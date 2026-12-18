@@ -1,0 +1,173 @@
+name: Testes Automatizados — RotaCerta API
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Suíte pytest e cobertura (app)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Executar suíte pytest com cobertura
+        id: pytest
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          pytest -v \
+            --cov=app \
+            --cov-report=term-missing \
+            --cov-report=xml:reports/coverage.xml \
+            --cov-report=html:reports/htmlcov \
+            --junitxml=reports/junit.xml \
+            | tee reports/pytest.log
+
+      - name: Publicar resumo no Step Summary
+        if: always()
+        shell: bash
+        env:
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          outcome = os.environ.get("PYTEST_OUTCOME", "unknown")
+          junit_path = Path("reports/junit.xml")
+          coverage_path = Path("reports/coverage.xml")
+
+          lines = [
+              "## Resumo — Suíte RotaCerta API (v1.3.0)",
+              "",
+              f"- **Resultado da execução (`pytest`):** `{outcome}`",
+              "- **Configuração:** `pytest.ini` (`addopts = -ra`, `xfail_strict = true`)",
+              "",
+          ]
+
+          if junit_path.is_file():
+              root = ET.parse(junit_path).getroot()
+              if root.tag == "testsuite":
+                  suites = [root]
+              else:
+                  suites = root.findall(".//testsuite")
+
+              tests = sum(int(ts.attrib.get("tests", 0)) for ts in suites)
+              errors = sum(int(ts.attrib.get("errors", 0)) for ts in suites)
+              failures = sum(int(ts.attrib.get("failures", 0)) for ts in suites)
+              skipped_total = sum(int(ts.attrib.get("skipped", 0)) for ts in suites)
+              duration = sum(float(ts.attrib.get("time", 0.0)) for ts in suites)
+
+              xfailed = sum(
+                  1
+                  for el in root.findall(".//testcase/skipped")
+                  if el.attrib.get("type") == "pytest.xfail"
+              )
+              skipped_real = max(0, skipped_total - xfailed)
+              passed = max(0, tests - errors - failures - skipped_total)
+
+              lines.extend([
+                  "### Resultado dos testes",
+                  "",
+                  "| Total | Passed | XFailed | Failed | Errors | Skipped | Duração (s) |",
+                  "|---:|---:|---:|---:|---:|---:|---:|",
+                  f"| {tests} | {passed} | {xfailed} | {failures} | {errors} | {skipped_real} | {duration:.3f} |",
+                  "",
+              ])
+          else:
+              lines.extend([
+                  "### Resultado dos testes",
+                  "",
+                  "> Aviso: `reports/junit.xml` não foi encontrado (possível falha antes da geração do relatório).",
+                  "",
+              ])
+
+          if coverage_path.is_file():
+              cov_root = ET.parse(coverage_path).getroot()
+              lines_covered = int(cov_root.attrib.get("lines-covered", 0))
+              lines_valid = int(cov_root.attrib.get("lines-valid", 0))
+              line_rate = float(cov_root.attrib.get("line-rate", 0.0)) * 100
+
+              missing_by_file = []
+              for cls in sorted(cov_root.findall(".//class"), key=lambda c: c.attrib.get("filename", "")):
+                  filename = cls.attrib.get("filename", cls.attrib.get("name", ""))
+                  missing = [
+                      ln.attrib["number"]
+                      for ln in cls.findall("./lines/line")
+                      if ln.attrib.get("hits") == "0"
+                  ]
+                  if missing:
+                      missing_by_file.append((filename, ", ".join(missing)))
+
+              lines.extend([
+                  "### Cobertura diagnóstica (`app`)",
+                  "",
+                  f"- **Linhas cobertas:** `{lines_covered}/{lines_valid}` (**{line_rate:.2f}%**)",
+                  "- *Métrica estritamente diagnóstica (sem `--cov-fail-under`), conforme `entrega/02_plano_de_testes.md`.*",
+              ])
+
+              if missing_by_file:
+                  lines.extend([
+                      "",
+                      "| Módulo | Linhas não executadas |",
+                      "|---|---|",
+                  ])
+                  for filename, missing_str in missing_by_file:
+                      lines.append(f"| `app/{filename}` | `{missing_str}` |")
+              else:
+                  lines.append("- Nenhum módulo com linhas descobertas.")
+              lines.append("")
+          else:
+              lines.extend([
+                  "### Cobertura diagnóstica (`app`)",
+                  "",
+                  "> Aviso: `reports/coverage.xml` não foi encontrado.",
+                  "",
+              ])
+
+          lines.extend([
+              "### Notas",
+              "",
+              "- Testes `xfailed` correspondem aos defeitos abertos rastreados em `entrega/04_defeitos.md` (`DEF-01`–`DEF-17`).",
+              "- Com `xfail_strict = true`, se um defeito for corrigido em `app/`, o teste passa a reportar `XPASS` e falha a pipeline para sinalizar que o marcador `xfail` deve ser removido.",
+              "- Artefatos completos publicados em `relatorios-testes-rotacerta` (`pytest.log`, `junit.xml`, `coverage.xml` e `htmlcov/`).",
+              "",
+          ])
+
+          with summary_path.open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines))
+          PY
+
+      - name: Publicar artefatos de relatório
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-testes-rotacerta
+          path: reports/
+          retention-days: 14
+          if-no-files-found: warn
