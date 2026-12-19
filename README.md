@@ -113,7 +113,7 @@ uvicorn app.main:app --reload
 O workflow [.github/workflows/testes.yml](.github/workflows/testes.yml) executa automaticamente a suíte na nuvem:
 
 - **Gatilhos:** `push` (qualquer branch), `pull_request` e `workflow_dispatch` (execução manual).
-- **Ambiente:** `ubuntu-latest`, Python `3.13`, cache `pip` baseado em `requirements.txt`, permissões mínimas (`contents: read`) e `concurrency` com cancelamento de execuções obsoletas.
+- **Ambiente:** `ubuntu-latest`, Python `3.13`, *actions* oficiais em Node.js 24 fixadas por *commit SHA* (*SHA pinning*), cache `pip` baseado em `requirements.txt`, permissões mínimas (`contents: read`) e `concurrency` com cancelamento de execuções obsoletas.
 - **Execução:** roda `pytest -v` com `set -o pipefail` (evitando falso verde caso o `pytest` falhe antes do `tee`), gerando relatórios de cobertura em `app` (`term-missing`, XML e HTML), JUnit XML e log de terminal dentro de `reports/`. Não usa `--cov-fail-under`.
 - **Publicação de resultados (`if: always()`):**
   - Resumo estruturado em `$GITHUB_STEP_SUMMARY` com `Total`, `Passed`, `XFailed`, `Failed`, `Errors`, `Skipped`, duração e cobertura diagnóstica de `app` (separando `xfail` de `skipped` reais).
@@ -140,7 +140,7 @@ O workflow [.github/workflows/testes.yml](.github/workflows/testes.yml) executa 
 | T5 | [entrega/04_defeitos.md](entrega/04_defeitos.md) | Relatórios dos 17 defeitos reproduzidos (`DEF-01`–`DEF-17`) e observações `AMB-*` |
 | T6 | [entrega/05_revisao_testes_ia.md](entrega/05_revisao_testes_ia.md) | Revisão crítica estilo PR de `revisao_ia/test_gerado_por_ia.py` |
 | T7 | [.github/workflows/testes.yml](.github/workflows/testes.yml) e `README.md` | Pipeline GitHub Actions e instruções de execução local |
-| T8 | `entrega/06_relatorio_final.md` e `entrega/07_uso_de_ia.md` | *(Etapa final pendente)* Relatório executivo e registro de uso de IA |
+| T8 | [entrega/06_relatorio_final.md](entrega/06_relatorio_final.md) e [entrega/07_uso_de_ia.md](entrega/07_uso_de_ia.md) | Relatório executivo (≤ 2 páginas) e declaração de uso de IA |
 
 ### Módulos da suíte em `tests/`
 
